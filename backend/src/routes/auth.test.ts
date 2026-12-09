@@ -266,7 +266,7 @@ describe('POST /auth/change-password', () => {
     const res = await app.inject({
       method: 'POST',
       url: '/auth/change-password',
-      payload: { currentPassword: PLAIN_PASSWORD, newPassword: 'nova-senha' },
+      payload: { current_password: PLAIN_PASSWORD, new_password: 'nova-senha' },
     });
 
     expect(res.statusCode).toBe(200);
@@ -284,7 +284,7 @@ describe('POST /auth/change-password', () => {
     const res = await app.inject({
       method: 'POST',
       url: '/auth/change-password',
-      payload: { currentPassword: 'errada', newPassword: 'nova-senha' },
+      payload: { current_password: 'errada', new_password: 'nova-senha' },
     });
 
     expect(res.statusCode).toBe(401);
@@ -298,7 +298,7 @@ describe('POST /auth/change-password', () => {
     const res = await app.inject({
       method: 'POST',
       url: '/auth/change-password',
-      payload: { currentPassword: PLAIN_PASSWORD, newPassword: PLAIN_PASSWORD },
+      payload: { current_password: PLAIN_PASSWORD, new_password: PLAIN_PASSWORD },
     });
 
     expect(res.statusCode).toBe(400);
@@ -312,7 +312,7 @@ describe('POST /auth/change-password', () => {
     const res = await app.inject({
       method: 'POST',
       url: '/auth/change-password',
-      payload: { currentPassword: PLAIN_PASSWORD, newPassword: 'nova-senha' },
+      payload: { current_password: PLAIN_PASSWORD, new_password: 'nova-senha' },
     });
 
     expect(res.statusCode).toBe(404);
@@ -320,10 +320,10 @@ describe('POST /auth/change-password', () => {
   });
 
   it.each([
-    ['currentPassword ausente', { newPassword: 'nova-senha' }],
-    ['currentPassword vazia', { currentPassword: '', newPassword: 'nova-senha' }],
-    ['newPassword curta', { currentPassword: PLAIN_PASSWORD, newPassword: '12345' }],
-    ['newPassword longa demais', { currentPassword: PLAIN_PASSWORD, newPassword: 'a'.repeat(PASSWORD_MAX + 1) }],
+    ['current_password ausente', { new_password: 'nova-senha' }],
+    ['current_password vazia', { current_password: '', new_password: 'nova-senha' }],
+    ['new_password curta', { current_password: PLAIN_PASSWORD, new_password: '12345' }],
+    ['new_password longa demais', { current_password: PLAIN_PASSWORD, new_password: 'a'.repeat(PASSWORD_MAX + 1) }],
   ])('retorna 400 na validação: %s', async (_label, payload) => {
     const res = await app.inject({
       method: 'POST',

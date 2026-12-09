@@ -27,10 +27,10 @@ const loginBody = {
 
 const changePasswordBody = {
   type: 'object',
-  required: ['currentPassword', 'newPassword'],
+  required: ['current_password', 'new_password'],
   properties: {
-    currentPassword: { type: 'string', minLength: 1, maxLength: PASSWORD_MAX },
-    newPassword: { type: 'string', minLength: 6, maxLength: PASSWORD_MAX },
+    current_password: { type: 'string', minLength: 1, maxLength: PASSWORD_MAX },
+    new_password: { type: 'string', minLength: 6, maxLength: PASSWORD_MAX },
   },
 } as const;
 
@@ -94,11 +94,11 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
     return { success: true, message: 'Logout realizado com sucesso' };
   });
 
-  app.post<{ Body: { currentPassword: string; newPassword: string } }>(
+  app.post<{ Body: { current_password: string; new_password: string } }>(
     '/change-password',
     { preHandler: authenticate, schema: { body: changePasswordBody } },
     async (request, reply) => {
-      const { currentPassword, newPassword } = request.body;
+      const { current_password: currentPassword, new_password: newPassword } = request.body;
       const userId = request.authUser!.id;
 
       const user = await prisma.sharezinUser.findUnique({ where: { id: userId } });
