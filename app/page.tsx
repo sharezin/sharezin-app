@@ -253,7 +253,6 @@ export default function Home() {
         <DynamicCreateOrJoinReceiptModal
           isOpen={showCreateOrJoinModal}
           onClose={() => setShowCreateOrJoinModal(false)}
-          currentUserId={currentUserId}
           currentUserName={currentUserName}
         />
       )}

@@ -7,19 +7,12 @@ import { useTheme } from '@/contexts/ThemeContext';
 import { useUserPlan } from '@/hooks/useUserPlan';
 import { ConfirmModal } from '@/components/Modal';
 import { Button } from '@/components/ui/Button';
-import dynamic from 'next/dynamic';
-
-const PlansModal = dynamic(() => import('@/components/PlansModal').then(mod => ({ default: mod.PlansModal })), {
-  ssr: false,
-});
-
 export default function ProfilePage() {
   const { user, loading: authLoading, logout } = useAuth();
   const { resolvedTheme, setTheme } = useTheme();
   const { plan } = useUserPlan();
   const router = useRouter();
   const [logoutConfirm, setLogoutConfirm] = useState(false);
-  const [showPlansModal, setShowPlansModal] = useState(false);
   
   const isDarkMode = resolvedTheme === 'dark';
   
@@ -83,19 +76,6 @@ export default function ProfilePage() {
                       {plan?.planDisplayName || 'Carregando...'}
                     </p>
                   </div>
-                  <Button
-                    onClick={() => {
-                      if (plan?.planName === 'premium' && plan?.expiresAt) {
-                        router.push('/profile/subscription');
-                      } else {
-                        setShowPlansModal(true);
-                      }
-                    }}
-                    variant="primary"
-                    className="text-sm px-3 py-1"
-                  >
-                    {plan?.planName === 'premium' && plan?.expiresAt ? 'Gerenciar' : 'Fazer Upgrade'}
-                  </Button>
                 </div>
                 {plan && (
                   <div className="text-xs text-text-secondary space-y-1 mt-2">
@@ -249,14 +229,6 @@ export default function ProfilePage() {
         confirmVariant="danger"
       />
 
-      <PlansModal
-        isOpen={showPlansModal}
-        onClose={() => setShowPlansModal(false)}
-        onUpgrade={() => {
-          setShowPlansModal(false);
-          window.location.reload();
-        }}
-      />
     </div>
   );
 }

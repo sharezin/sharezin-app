@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { Receipt } from '@/types';
-import { apiRequest } from '@/lib/api';
+import { apiRequest, transformToSnakeCase } from '@/lib/api';
 import { calculateReceiptTotal } from '@/lib/calculations';
 import { transformReceiptFromApi, ApiReceipt } from '@/lib/transformers/receiptTransformer';
 
@@ -25,7 +25,7 @@ export function useReceipts() {
     try {
       // Busca recibos com ou sem fechados dependendo do parâmetro
       const url = includeClosed 
-        ? '/api/receipts?includeClosed=true'
+        ? '/api/receipts?include_closed=true'
         : '/api/receipts';
       const response = await apiRequest<{ receipts: ApiReceipt[] }>(url);
       const transformedReceipts = response.receipts.map(transformReceiptFromApi);
@@ -54,12 +54,12 @@ export function useReceipts() {
     try {
       const response = await apiRequest<{ receipt: ApiReceipt }>('/api/receipts', {
         method: 'POST',
-        body: JSON.stringify({
+        body: JSON.stringify(transformToSnakeCase({
           title,
           serviceChargePercent,
           cover,
           groupId,
-        }),
+        })),
       });
       
       const receipt = transformReceiptFromApi(response.receipt);
@@ -85,7 +85,7 @@ export function useReceipts() {
 
       const response = await apiRequest<{ receipt: ApiReceipt }>(`/api/receipts/${receipt.id}`, {
         method: 'PUT',
-        body: JSON.stringify({
+        body: JSON.stringify(transformToSnakeCase({
           title: receiptToUpdate.title,
           serviceChargePercent: receiptToUpdate.serviceChargePercent,
           cover: receiptToUpdate.cover,
@@ -95,7 +95,7 @@ export function useReceipts() {
           items: receiptToUpdate.items,
           pendingParticipants: receiptToUpdate.pendingParticipants, // Incluir pendingParticipants
           deletionRequests: receiptToUpdate.deletionRequests, // Incluir deletionRequests
-        }),
+        })),
       });
 
       const updatedReceipt = transformReceiptFromApi(response.receipt);
@@ -145,7 +145,7 @@ export function useReceipts() {
     setError(null);
     try {
       const response = await apiRequest<{ receipts: ApiReceipt[]; total: number }>(
-        `/api/receipts?onlyClosed=true`
+        `/api/receipts?only_closed=true`
       );
       const transformedReceipts = response.receipts.map(transformReceiptFromApi);
       setReceipts(transformedReceipts);
