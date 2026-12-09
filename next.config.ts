@@ -1,6 +1,7 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  output: 'standalone',
   // Configurações de compilação
   compiler: {
     // Remove console.log em produção (opcional)
