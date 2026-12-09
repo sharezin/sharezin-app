@@ -35,7 +35,7 @@ export const notificationsRoutes: FastifyPluginAsync = async (app) => {
     async (request) => {
       const userId = request.authUser!.id;
       const unreadOnly =
-        request.query.unread_only === 'true' || request.query.unreadOnly === 'true';
+        request.query.unread_only === 'true';
       const page = Math.max(1, parseInt(request.query.page ?? '1', 10) || 1);
       const limit = 25;
       const skip = (page - 1) * limit;
@@ -70,7 +70,6 @@ export const notificationsRoutes: FastifyPluginAsync = async (app) => {
   app.post<{
     Body: {
       user_id?: string;
-      userId?: string;
       type?: string;
       title?: string;
       message?: string;
@@ -81,7 +80,7 @@ export const notificationsRoutes: FastifyPluginAsync = async (app) => {
     };
   }>('/', { preHandler: authenticate }, async (request, reply) => {
     const body = request.body ?? {};
-    const userId = body.user_id ?? body.userId;
+    const userId = body.user_id;
     const { type, title, message } = body;
 
     if (!userId || !type || !title || !message) {
@@ -97,8 +96,8 @@ export const notificationsRoutes: FastifyPluginAsync = async (app) => {
         type,
         title,
         message,
-        receiptId: body.receipt_id ?? body.receiptId ?? null,
-        relatedUserId: body.related_user_id ?? body.relatedUserId ?? null,
+        receiptId: body.receipt_id ?? null,
+        relatedUserId: body.related_user_id ?? null,
         isRead: false,
       },
     });
@@ -109,15 +108,13 @@ export const notificationsRoutes: FastifyPluginAsync = async (app) => {
   app.put<{
     Body: {
       mark_all_as_read?: boolean;
-      markAllAsRead?: boolean;
       notification_ids?: string[];
-      notificationIds?: string[];
     };
   }>('/', { preHandler: authenticate }, async (request, reply) => {
     const userId = request.authUser!.id;
     const body = request.body ?? {};
-    const markAll = body.mark_all_as_read ?? body.markAllAsRead;
-    const ids = body.notification_ids ?? body.notificationIds;
+    const markAll = body.mark_all_as_read;
+    const ids = body.notification_ids;
 
     if (markAll) {
       await prisma.notification.updateMany({

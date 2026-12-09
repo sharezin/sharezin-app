@@ -45,12 +45,13 @@ export async function getUserPlanLimits(userId: string): Promise<PlanLimits> {
 export async function canAddParticipant(
   userId: string,
   currentParticipantCount: number,
+  adding = 1,
 ): Promise<{ allowed: boolean; reason?: string }> {
   const limits = await getUserPlanLimits(userId);
   if (limits.max_participants_per_receipt === null) {
     return { allowed: true };
   }
-  if (currentParticipantCount >= limits.max_participants_per_receipt) {
+  if (currentParticipantCount + adding > limits.max_participants_per_receipt) {
     return {
       allowed: false,
       reason: `Limite de ${limits.max_participants_per_receipt} participantes atingido. Faça upgrade para o plano Premium para participantes ilimitados.`,

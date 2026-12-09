@@ -3,6 +3,7 @@ import cors from '@fastify/cors';
 import { config } from './config.js';
 import { authRoutes } from './routes/auth.js';
 import { notificationsRoutes } from './routes/notifications.js';
+import { receiptsRoutes } from './routes/receipts.js';
 
 export async function buildApp() {
   const app = Fastify({ logger: true });
@@ -30,6 +31,7 @@ export async function buildApp() {
 
   await app.register(authRoutes, { prefix: '/api/auth' });
   await app.register(notificationsRoutes, { prefix: '/api/notifications' });
+  await app.register(receiptsRoutes, { prefix: '/api/receipts' });
 
   return app;
 }

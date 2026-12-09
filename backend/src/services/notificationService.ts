@@ -22,3 +22,18 @@ export async function createNotification(params: CreateNotificationParams): Prom
     },
   });
 }
+
+export async function createNotifications(list: CreateNotificationParams[]): Promise<void> {
+  if (list.length === 0) return;
+  await prisma.notification.createMany({
+    data: list.map((params) => ({
+      userId: params.userId,
+      type: params.type,
+      title: params.title,
+      message: params.message,
+      receiptId: params.receiptId ?? null,
+      relatedUserId: params.relatedUserId ?? null,
+      isRead: false,
+    })),
+  });
+}
