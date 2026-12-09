@@ -1,11 +1,13 @@
 'use client';
 
-import { createContext, useContext, useState, useCallback, useEffect, useRef, ReactNode } from 'react';
+import { createContext, useContext, useState, useCallback, useEffect, ReactNode } from 'react';
 import { Receipt } from '@/types';
 import { apiRequest } from '@/lib/api';
 import { transformReceiptFromApi, ApiReceipt } from '@/lib/transformers/receiptTransformer';
-import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/hooks/useAuth';
+
+// Intervalo do polling que substitui o Supabase Realtime
+const POLLING_INTERVAL_MS = 15000;
 
 interface ReceiptsContextType {
   receipts: Receipt[];
@@ -23,9 +25,6 @@ export function ReceiptsProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   
-  // Refs para gerenciar Realtime
-  const channelRef = useRef<any>(null);
-
   const loadReceipts = useCallback(async (includeClosed: boolean = false) => {
     // Verifica se há token de autenticação antes de fazer a requisição
     const token = typeof window !== 'undefined' ? localStorage.getItem('auth_token') : null;
@@ -47,7 +46,7 @@ export function ReceiptsProvider({ children }: { children: ReactNode }) {
     try {
       // Busca recibos com ou sem fechados dependendo do parâmetro
       const url = includeClosed 
-        ? '/api/receipts?includeClosed=true'
+        ? '/api/receipts?include_closed=true'
         : '/api/receipts';
       const response = await apiRequest<{ receipts: ApiReceipt[] }>(url);
       const transformedReceipts = response.receipts.map(transformReceiptFromApi);
@@ -69,79 +68,29 @@ export function ReceiptsProvider({ children }: { children: ReactNode }) {
     await loadReceipts(true);
   }, [loadReceipts]);
 
-  // Configurar Realtime para recibos quando usuário estiver autenticado
+  // Carrega recibos ao autenticar e mantém a lista atualizada por polling (substitui Supabase Realtime)
   useEffect(() => {
     if (!user?.id) {
       setReceipts([]);
       return;
     }
 
-    // Limpar conexão anterior
-    if (channelRef.current) {
-      supabase?.removeChannel(channelRef.current);
-      channelRef.current = null;
-    }
-
     // Carregar recibos iniciais (com fechados para ter dados completos)
     loadReceipts(true);
 
-    // Tentar conectar ao Realtime para recibos
-    if (supabase) {
+    // Atualização silenciosa: não liga o estado `loading`, para não piscar a lista
+    const pollReceipts = async () => {
+      if (document.visibilityState !== 'visible') return;
       try {
-        const channel = supabase
-          .channel(`receipts:${user.id}`)
-          .on(
-            'postgres_changes',
-            {
-              event: '*',
-              schema: 'public',
-              table: 'receipts',
-              filter: `creator_id=eq.${user.id}`,
-            },
-            async (payload: { eventType: string; new?: any; old?: any }) => {
-              // Recarregar recibos quando houver mudanças
-              await loadReceipts(true);
-            }
-          )
-          .on(
-            'postgres_changes',
-            {
-              event: '*',
-              schema: 'public',
-              table: 'receipt_items',
-            },
-            async () => {
-              // Recarregar recibos quando itens mudarem
-              await loadReceipts(true);
-            }
-          )
-          .on(
-            'postgres_changes',
-            {
-              event: '*',
-              schema: 'public',
-              table: 'receipt_participants',
-            },
-            async () => {
-              // Recarregar recibos quando participantes mudarem
-              await loadReceipts(true);
-            }
-          )
-          .subscribe();
-
-        channelRef.current = channel;
-      } catch (err) {
-        // Erro ao configurar Realtime - fallback será usado
-      }
-    }
-
-    // Cleanup
-    return () => {
-      if (channelRef.current) {
-        supabase?.removeChannel(channelRef.current);
-        channelRef.current = null;
+        const response = await apiRequest<{ receipts: ApiReceipt[] }>('/api/receipts?include_closed=true');
+        setReceipts(response.receipts.map(transformReceiptFromApi));
+      } catch {
+        // Falha pontual: o próximo ciclo tenta novamente
       }
     };
+
+    const interval = setInterval(pollReceipts, POLLING_INTERVAL_MS);
+    return () => clearInterval(interval);
   }, [user?.id, loadReceipts]);
 
   return (

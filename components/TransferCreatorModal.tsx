@@ -63,7 +63,7 @@ export function TransferCreatorModal({
         {
           method: 'PUT',
           body: JSON.stringify({
-            newCreatorParticipantId: selectedParticipantId,
+            new_creator_participant_id: selectedParticipantId,
           }),
         }
       );

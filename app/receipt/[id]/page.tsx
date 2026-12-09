@@ -1,7 +1,7 @@
 'use client';
 
 import { useParams, useRouter } from 'next/navigation';
-import { useEffect, useState, useMemo, useRef, useCallback } from 'react';
+import { useEffect, useState, useMemo, useCallback } from 'react';
 import { useReceipts } from '@/hooks/useReceipts';
 import { useCalculations } from '@/hooks/useCalculations';
 import { useAuth } from '@/hooks/useAuth';
@@ -9,9 +9,7 @@ import { usePullToRefresh } from '@/hooks/usePullToRefresh';
 import { useReceiptPermissions } from '@/hooks/useReceiptPermissions';
 import { useReceiptLoadingStates } from '@/hooks/receipt/useReceiptLoadingStates';
 import { useReceiptModals } from '@/hooks/receipt/useReceiptModals';
-import { useUserPlan } from '@/hooks/useUserPlan';
 import { AlertModal, ConfirmModal } from '@/components/Modal';
-import { supabase } from '@/lib/supabase';
 import { apiRequest } from '@/lib/api';
 import { NotificationType } from '@/types';
 import dynamic from 'next/dynamic';
@@ -36,18 +34,12 @@ const TransferCreatorModal = dynamic(() => import('@/components/TransferCreatorM
   ssr: false,
 });
 
-const PlansModal = dynamic(() => import('@/components/PlansModal').then(mod => ({ default: mod.PlansModal })), {
-  ssr: false,
-});
-
 import { ReceiptHeader } from '@/components/receipt/ReceiptHeader';
 import { ReceiptTotalCard } from '@/components/receipt/ReceiptTotalCard';
 import { PendingParticipantsList } from '@/components/receipt/PendingParticipantsList';
 import { ReceiptTabs } from '@/components/receipt/ReceiptTabs';
 import { PullToRefreshIndicator } from '@/components/ui/PullToRefreshIndicator';
 import { Receipt, ReceiptItem, Participant, DeletionRequest, PendingParticipant } from '@/types';
-import { transformToCamelCase } from '@/lib/api';
-
 export default function ReceiptDetailPage() {
   const params = useParams();
   const router = useRouter();
@@ -70,9 +62,6 @@ export default function ReceiptDetailPage() {
   const { loading: loadingStates, setLoadingState } = useReceiptLoadingStates();
   const { modals, openModal, closeModal } = useReceiptModals();
   
-  // Ref para gerenciar Realtime
-  const channelRef = useRef<any>(null);
-
   const { user, loading: authLoading } = useAuth();
   const { receiptTotal, participantTotals } = useCalculations(receipt);
   
@@ -96,12 +85,6 @@ export default function ReceiptDetailPage() {
     currentUserId,
   });
 
-  // Hook para verificar plano do usuário
-  const { plan, canAddParticipant } = useUserPlan();
-  
-  // Estado para modal de planos
-  const [showPlansModal, setShowPlansModal] = useState(false);
-
 
   const loadReceipt = useCallback(async () => {
     const id = params.id as string;
@@ -116,168 +99,6 @@ export default function ReceiptDetailPage() {
     setLoading(false);
   }, [params.id, getReceiptById, router]);
 
-  // Funções auxiliares para atualizações granulares via Realtime
-  const updateReceiptItem = useCallback((itemData: any, eventType: 'INSERT' | 'UPDATE' | 'DELETE') => {
-    try {
-      setReceipt(prev => {
-        if (!prev) return prev;
-        
-        const transformedItem = transformToCamelCase<ReceiptItem>(itemData);
-        
-        if (eventType === 'INSERT') {
-          // Verificar se o item já existe para evitar duplicatas
-          if (prev.items.some(i => i.id === transformedItem.id)) {
-            return prev;
-          }
-          return { ...prev, items: [...prev.items, transformedItem] };
-        } else if (eventType === 'UPDATE') {
-          return {
-            ...prev,
-            items: prev.items.map(i => i.id === transformedItem.id ? transformedItem : i)
-          };
-        } else { // DELETE
-          return {
-            ...prev,
-            items: prev.items.filter(i => i.id !== itemData.id)
-          };
-        }
-      });
-    } catch (error) {
-      // Fallback: recarregar recibo se a atualização granular falhar
-      loadReceipt();
-    }
-  }, [loadReceipt]);
-
-  const updateParticipant = useCallback(async (participantData: any, eventType: 'INSERT' | 'UPDATE' | 'DELETE') => {
-    try {
-      if (eventType === 'INSERT') {
-        // Para INSERT, precisamos buscar os dados completos do participante
-        // pois receipt_participants só tem o participant_id
-        if (!supabase) return;
-        
-        const { data: participant, error } = await supabase
-          .from('participants')
-          .select('*')
-          .eq('id', participantData.participant_id || participantData.id)
-          .single();
-        
-        if (error) {
-          loadReceipt();
-          return;
-        }
-        
-        if (participant) {
-          const transformedParticipant = transformToCamelCase<Participant>(participant);
-          setReceipt(prev => {
-            if (!prev) return prev;
-            // Verificar se já existe
-            if (prev.participants.some(p => p.id === transformedParticipant.id)) {
-              return prev;
-            }
-            return { ...prev, participants: [...prev.participants, transformedParticipant] };
-          });
-        }
-      } else if (eventType === 'UPDATE') {
-        const transformedParticipant = transformToCamelCase<Participant>(participantData);
-        setReceipt(prev => {
-          if (!prev) return prev;
-          return {
-            ...prev,
-            participants: prev.participants.map(p => 
-              p.id === transformedParticipant.id ? transformedParticipant : p
-            )
-          };
-        });
-      } else { // DELETE
-        setReceipt(prev => {
-          if (!prev) return prev;
-          const participantId = participantData.participant_id || participantData.id;
-          return {
-            ...prev,
-            participants: prev.participants.filter(p => p.id !== participantId)
-          };
-        });
-      }
-    } catch (error) {
-      loadReceipt();
-    }
-  }, [loadReceipt]);
-
-  const updatePendingParticipant = useCallback((pendingParticipantData: any, eventType: 'INSERT' | 'UPDATE' | 'DELETE') => {
-    try {
-      setReceipt(prev => {
-        if (!prev) return prev;
-        
-        const transformedPendingParticipant = transformToCamelCase<PendingParticipant>(pendingParticipantData);
-        
-        if (eventType === 'INSERT') {
-          // Verificar se já existe
-          if (prev.pendingParticipants.some(p => p.id === transformedPendingParticipant.id)) {
-            return prev;
-          }
-          return { ...prev, pendingParticipants: [...prev.pendingParticipants, transformedPendingParticipant] };
-        } else if (eventType === 'UPDATE') {
-          return {
-            ...prev,
-            pendingParticipants: prev.pendingParticipants.map(p => 
-              p.id === transformedPendingParticipant.id ? transformedPendingParticipant : p
-            )
-          };
-        } else { // DELETE
-          return {
-            ...prev,
-            pendingParticipants: prev.pendingParticipants.filter(p => p.id !== pendingParticipantData.id)
-          };
-        }
-      });
-    } catch (error) {
-      loadReceipt();
-    }
-  }, [loadReceipt]);
-
-  const updateDeletionRequest = useCallback((deletionRequestData: any, eventType: 'INSERT' | 'UPDATE' | 'DELETE') => {
-    try {
-      setReceipt(prev => {
-        if (!prev) return prev;
-        
-        const transformedDeletionRequest = transformToCamelCase<DeletionRequest>(deletionRequestData);
-        
-        if (eventType === 'INSERT') {
-          // Verificar se já existe
-          if (prev.deletionRequests.some(d => d.id === transformedDeletionRequest.id)) {
-            return prev;
-          }
-          return { ...prev, deletionRequests: [...prev.deletionRequests, transformedDeletionRequest] };
-        } else if (eventType === 'UPDATE') {
-          return {
-            ...prev,
-            deletionRequests: prev.deletionRequests.map(d => 
-              d.id === transformedDeletionRequest.id ? transformedDeletionRequest : d
-            )
-          };
-        } else { // DELETE
-          return {
-            ...prev,
-            deletionRequests: prev.deletionRequests.filter(d => d.id !== deletionRequestData.id)
-          };
-        }
-      });
-    } catch (error) {
-      loadReceipt();
-    }
-  }, [loadReceipt]);
-
-  const updateReceiptMetadata = useCallback((receiptData: Partial<Receipt>) => {
-    try {
-      setReceipt(prev => {
-        if (!prev) return prev;
-        return { ...prev, ...receiptData };
-      });
-    } catch (error) {
-      loadReceipt();
-    }
-  }, [loadReceipt]);
-
   useEffect(() => {
     // Só carregar o recibo quando o usuário estiver disponível
     // Isso evita problemas de renderização com currentUserId vazio
@@ -287,223 +108,25 @@ export default function ReceiptDetailPage() {
   }, [user?.id, loadReceipt]);
 
 
-  // Configurar Realtime para o recibo específico
+  // Atualização por polling (substitui o Supabase Realtime): recarrega a cada 15s com a aba visível.
+  // Não usa loadReceipt: falha de rede nunca deve redirecionar o usuário para a home.
   useEffect(() => {
     if (!receipt?.id || !user?.id) {
       return;
     }
 
-    // Limpar conexão anterior
-    if (channelRef.current) {
-      supabase?.removeChannel(channelRef.current);
-      channelRef.current = null;
-    }
-
-    // Tentar conectar ao Realtime para este recibo
-    if (supabase) {
-      try {
-        const channel = supabase
-          .channel(`receipt:${receipt.id}`)
-          .on(
-            'postgres_changes',
-            {
-              event: 'UPDATE',
-              schema: 'public',
-              table: 'receipts',
-              filter: `id=eq.${receipt.id}`,
-            },
-            (payload: { new: any; old: any }) => {
-              // Atualizar apenas campos do recibo sem recarregar tudo
-              const updatedData = transformToCamelCase<Partial<Receipt>>(payload.new);
-              updateReceiptMetadata(updatedData);
-            }
-          )
-          .on(
-            'postgres_changes',
-            {
-              event: 'INSERT',
-              schema: 'public',
-              table: 'receipt_items',
-              filter: `receipt_id=eq.${receipt.id}`,
-            },
-            (payload: { new: any }) => {
-              // Adicionar novo item granularmente
-              updateReceiptItem(payload.new, 'INSERT');
-            }
-          )
-          .on(
-            'postgres_changes',
-            {
-              event: 'UPDATE',
-              schema: 'public',
-              table: 'receipt_items',
-              filter: `receipt_id=eq.${receipt.id}`,
-            },
-            (payload: { new: any }) => {
-              // Atualizar item existente granularmente
-              updateReceiptItem(payload.new, 'UPDATE');
-            }
-          )
-          .on(
-            'postgres_changes',
-            {
-              event: 'DELETE',
-              schema: 'public',
-              table: 'receipt_items',
-              filter: `receipt_id=eq.${receipt.id}`,
-            },
-            (payload: { old: any }) => {
-              // Remover item granularmente
-              updateReceiptItem(payload.old, 'DELETE');
-            }
-          )
-          .on(
-            'postgres_changes',
-            {
-              event: 'INSERT',
-              schema: 'public',
-              table: 'receipt_participants',
-              filter: `receipt_id=eq.${receipt.id}`,
-            },
-            async (payload: { new: any }) => {
-              // Adicionar novo participante granularmente
-              await updateParticipant(payload.new, 'INSERT');
-            }
-          )
-          .on(
-            'postgres_changes',
-            {
-              event: 'DELETE',
-              schema: 'public',
-              table: 'receipt_participants',
-              filter: `receipt_id=eq.${receipt.id}`,
-            },
-            async (payload: { old: any }) => {
-              // Remover participante granularmente
-              await updateParticipant(payload.old, 'DELETE');
-            }
-          )
-          .on(
-            'postgres_changes',
-            {
-              event: 'UPDATE',
-              schema: 'public',
-              table: 'participants',
-            },
-            async (payload: { new: any }) => {
-              // Verificar se o participante atualizado pertence a este recibo
-              setReceipt(prev => {
-                if (!prev) return prev;
-                const participantExists = prev.participants.some(p => p.id === payload.new.id);
-                if (!participantExists) return prev;
-                
-                // Atualizar participante granularmente
-                const transformedParticipant = transformToCamelCase<Participant>(payload.new);
-                return {
-                  ...prev,
-                  participants: prev.participants.map(p => 
-                    p.id === transformedParticipant.id ? transformedParticipant : p
-                  )
-                };
-              });
-            }
-          )
-          .on(
-            'postgres_changes',
-            {
-              event: 'INSERT',
-              schema: 'public',
-              table: 'pending_participants',
-              filter: `receipt_id=eq.${receipt.id}`,
-            },
-            (payload: { new: any }) => {
-              // Adicionar novo participante pendente granularmente
-              updatePendingParticipant(payload.new, 'INSERT');
-            }
-          )
-          .on(
-            'postgres_changes',
-            {
-              event: 'UPDATE',
-              schema: 'public',
-              table: 'pending_participants',
-              filter: `receipt_id=eq.${receipt.id}`,
-            },
-            (payload: { new: any }) => {
-              // Atualizar participante pendente granularmente
-              updatePendingParticipant(payload.new, 'UPDATE');
-            }
-          )
-          .on(
-            'postgres_changes',
-            {
-              event: 'DELETE',
-              schema: 'public',
-              table: 'pending_participants',
-              filter: `receipt_id=eq.${receipt.id}`,
-            },
-            (payload: { old: any }) => {
-              // Remover participante pendente granularmente
-              updatePendingParticipant(payload.old, 'DELETE');
-            }
-          )
-          .on(
-            'postgres_changes',
-            {
-              event: 'INSERT',
-              schema: 'public',
-              table: 'deletion_requests',
-              filter: `receipt_id=eq.${receipt.id}`,
-            },
-            (payload: { new: any }) => {
-              // Adicionar nova solicitação de exclusão granularmente
-              updateDeletionRequest(payload.new, 'INSERT');
-            }
-          )
-          .on(
-            'postgres_changes',
-            {
-              event: 'UPDATE',
-              schema: 'public',
-              table: 'deletion_requests',
-              filter: `receipt_id=eq.${receipt.id}`,
-            },
-            (payload: { new: any }) => {
-              // Atualizar solicitação de exclusão granularmente
-              updateDeletionRequest(payload.new, 'UPDATE');
-            }
-          )
-          .on(
-            'postgres_changes',
-            {
-              event: 'DELETE',
-              schema: 'public',
-              table: 'deletion_requests',
-              filter: `receipt_id=eq.${receipt.id}`,
-            },
-            (payload: { old: any }) => {
-              // Remover solicitação de exclusão granularmente
-              updateDeletionRequest(payload.old, 'DELETE');
-            }
-          )
-          .subscribe();
-
-        channelRef.current = channel;
-      } catch (err) {
-        // Erro ao configurar Realtime - fallback será usado
+    const interval = setInterval(async () => {
+      if (document.visibilityState !== 'visible') return;
+      const fresh = await getReceiptById(receipt.id);
+      if (fresh) {
+        setReceipt(fresh);
       }
-    }
+    }, 15000);
 
-    // Cleanup
-    return () => {
-      if (channelRef.current) {
-        supabase?.removeChannel(channelRef.current);
-        channelRef.current = null;
-      }
-    };
-  }, [receipt?.id, user?.id, updateReceiptItem, updateParticipant, updatePendingParticipant, updateDeletionRequest, updateReceiptMetadata]);
+    return () => clearInterval(interval);
+  }, [receipt?.id, user?.id, getReceiptById]);
 
-  // Fallback: Recarrega o recibo quando a página volta a ficar visível (caso Realtime não esteja disponível)
+  // Recarrega o recibo quando a página volta a ficar visível
   useEffect(() => {
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'visible' && receipt?.id) {
@@ -683,12 +306,12 @@ export default function ReceiptDetailPage() {
           await apiRequest('/api/notifications', {
             method: 'POST',
             body: JSON.stringify({
-              userId: receipt.creatorId,
+              user_id: receipt.creatorId,
               type: 'deletion_request' as NotificationType,
               title: 'Solicitação de exclusão',
               message: `${currentUserName} solicitou excluir o item ${item.name} do recibo ${receipt.title}`,
-              receiptId: receipt.id,
-              relatedUserId: currentUserId,
+              receipt_id: receipt.id,
+              related_user_id: currentUserId,
             }),
           });
         } catch (error) {
@@ -735,20 +358,20 @@ export default function ReceiptDetailPage() {
       
       // Buscar user_id do participante que solicitou a exclusão e criar notificação
       try {
-        const participantUserIdResponse = await apiRequest<{ userId: string | null }>(
+        const participantUserIdResponse = await apiRequest<{ user_id: string | null }>(
           `/api/participants/${request.participantId}/user-id`
         );
         
-        if (participantUserIdResponse.userId) {
+        if (participantUserIdResponse.user_id) {
           await apiRequest('/api/notifications', {
             method: 'POST',
             body: JSON.stringify({
-              userId: participantUserIdResponse.userId,
+              user_id: participantUserIdResponse.user_id,
               type: 'deletion_approved' as NotificationType,
               title: 'Exclusão aprovada',
               message: `Sua solicitação para excluir o item foi aprovada no recibo ${receipt.title}`,
-              receiptId: receipt.id,
-              relatedUserId: currentUserId,
+              receipt_id: receipt.id,
+              related_user_id: currentUserId,
             }),
           });
         }
@@ -786,20 +409,20 @@ export default function ReceiptDetailPage() {
       
       // Buscar user_id do participante que solicitou a exclusão e criar notificação
       try {
-        const participantUserIdResponse = await apiRequest<{ userId: string | null }>(
+        const participantUserIdResponse = await apiRequest<{ user_id: string | null }>(
           `/api/participants/${request.participantId}/user-id`
         );
         
-        if (participantUserIdResponse.userId) {
+        if (participantUserIdResponse.user_id) {
           await apiRequest('/api/notifications', {
             method: 'POST',
             body: JSON.stringify({
-              userId: participantUserIdResponse.userId,
+              user_id: participantUserIdResponse.user_id,
               type: 'deletion_rejected' as NotificationType,
               title: 'Exclusão rejeitada',
               message: `Sua solicitação para excluir o item foi rejeitada no recibo ${receipt.title}`,
-              receiptId: receipt.id,
-              relatedUserId: currentUserId,
+              receipt_id: receipt.id,
+              related_user_id: currentUserId,
             }),
           });
         }
@@ -854,12 +477,12 @@ export default function ReceiptDetailPage() {
         await apiRequest('/api/notifications', {
           method: 'POST',
           body: JSON.stringify({
-            userId: pendingParticipant.userId,
+            user_id: pendingParticipant.userId,
             type: 'participant_approved' as NotificationType,
             title: 'Solicitação aceita',
             message: `Você foi aceito como participante do recibo ${receipt.title}`,
-            receiptId: receipt.id,
-            relatedUserId: currentUserId,
+            receipt_id: receipt.id,
+            related_user_id: currentUserId,
           }),
         });
       } catch (error) {
@@ -880,10 +503,9 @@ export default function ReceiptDetailPage() {
         setAlertModal({
           isOpen: true,
           title: 'Limite Atingido',
-          message: errorMessage + ' Deseja fazer upgrade para o plano Premium?',
+          message: errorMessage,
           variant: 'warning',
         });
-        setShowPlansModal(true);
       } else {
         setAlertModal({
           isOpen: true,
@@ -910,27 +532,30 @@ export default function ReceiptDetailPage() {
     };
 
     try {
-      const savedReceipt = await updateReceipt(updatedReceipt);
-      setReceipt(savedReceipt);
-      
-      // Criar notificação para o participante rejeitado
+      // Notifica ANTES de salvar: o servidor só aceita notificar quem ainda está pendente no recibo,
+      // e o save remove o pendente.
       if (pendingParticipant) {
         try {
           await apiRequest('/api/notifications', {
             method: 'POST',
             body: JSON.stringify({
-              userId: pendingParticipant.userId,
+              user_id: pendingParticipant.userId,
               type: 'participant_rejected' as NotificationType,
               title: 'Solicitação rejeitada',
               message: `Sua solicitação para participar do recibo ${receipt.title} foi rejeitada`,
-              receiptId: receipt.id,
-              relatedUserId: currentUserId,
+              receipt_id: receipt.id,
+              related_user_id: currentUserId,
             }),
           });
         } catch (error) {
           // Não falhar a operação principal se a notificação falhar
         }
-        
+      }
+
+      const savedReceipt = await updateReceipt(updatedReceipt);
+      setReceipt(savedReceipt);
+
+      if (pendingParticipant) {
         setAlertModal({
           isOpen: true,
           title: 'Participante rejeitado',
@@ -1160,21 +785,6 @@ export default function ReceiptDetailPage() {
               acceptingId={loadingStates.acceptingParticipant}
               rejectingId={loadingStates.rejectingParticipant}
             />
-            {/* Aviso de limite de participantes */}
-            {plan && plan.maxParticipants !== null && receipt.participants.length >= plan.maxParticipants && (
-              <div className="bg-warning/10 rounded-lg p-4 mb-6 border border-warning/30">
-                <p className="text-sm text-text-primary">
-                  ⚠️ Você atingiu o limite de {plan.maxParticipants} participantes do plano {plan.planDisplayName}.
-                  {receipt.pendingParticipants.length > 0 && ' Não é possível aceitar mais participantes.'}
-                </p>
-                <button
-                  onClick={() => setShowPlansModal(true)}
-                  className="mt-2 text-sm text-primary hover:underline font-medium"
-                >
-                  Fazer upgrade para Premium →
-                </button>
-              </div>
-            )}
           </>
         )}
 
@@ -1351,17 +961,6 @@ export default function ReceiptDetailPage() {
         </>
       )}
 
-      <PlansModal
-        isOpen={showPlansModal}
-        onClose={() => setShowPlansModal(false)}
-        onUpgrade={() => {
-          setShowPlansModal(false);
-          // Recarregar recibo após upgrade para atualizar limites
-          if (receipt?.id) {
-            loadReceipt();
-          }
-        }}
-      />
     </div>
   );
 }

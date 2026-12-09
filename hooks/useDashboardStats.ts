@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { apiRequest } from '@/lib/api';
+import { apiRequest, transformToCamelCase } from '@/lib/api';
 import { useAuth } from './useAuth';
 
 export interface ExpenseByPeriod {
@@ -82,7 +82,9 @@ export function useDashboardStats() {
       setLoading(true);
       setError(null);
       const url = `/api/receipts/dashboard-stats${yearParam ? `?year=${yearParam}` : ''}`;
-      const data = await apiRequest<DashboardStats>(url);
+      // API retorna snake_case (incluindo itens aninhados); converte para camelCase do frontend
+      const raw = await apiRequest<Record<string, unknown>>(url);
+      const data = transformToCamelCase<DashboardStats>(raw);
       
       // Armazenar no cache
       cache.set(cacheKey, {

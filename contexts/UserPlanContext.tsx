@@ -1,8 +1,7 @@
 'use client';
 
-import { createContext, useContext, useState, useEffect, useCallback, ReactNode } from 'react';
-import { apiRequest } from '@/lib/api';
-import { UserPlan, Plan } from '@/types';
+import { createContext, useContext, useCallback, ReactNode } from 'react';
+import { UserPlan } from '@/types';
 
 interface UserPlanContextType {
   plan: UserPlan | null;
@@ -17,97 +16,41 @@ interface UserPlanContextType {
 
 const UserPlanContext = createContext<UserPlanContextType | undefined>(undefined);
 
+/**
+ * Planos e assinaturas estão temporariamente fora do backend e da UI.
+ * Sem limites no cliente: o backend aplica os limites reais e responde 403 "Plan Limit"
+ * com mensagem, que as telas já exibem como erro.
+ */
+const UNLIMITED_PLAN: UserPlan = {
+  planId: '',
+  planName: 'free',
+  planDisplayName: 'Gratuito',
+  maxParticipants: null,
+  maxReceiptsPerMonth: null,
+  maxHistoryReceipts: null,
+  features: {},
+  expiresAt: null,
+};
+
 interface UserPlanProviderProps {
   children: ReactNode;
 }
 
 export function UserPlanProvider({ children }: UserPlanProviderProps) {
-  const [plan, setPlan] = useState<UserPlan | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const refresh = useCallback(async () => {}, []);
 
-  const loadPlan = useCallback(async () => {
-    try {
-      setLoading(true);
-      setError(null);
-      
-      const response = await apiRequest<{ plan: Plan; subscription?: any; expiresAt?: string | null }>('/api/subscriptions');
-      
-      // A API retorna { plan, subscription, expiresAt }
-      const planData = response.plan;
-      // Se houver subscription, há assinatura ativa
-      const hasActiveSubscription = response.subscription !== null && response.subscription !== undefined;
-      
-      const userPlan: UserPlan = {
-        planId: planData.id,
-        planName: planData.name,
-        planDisplayName: planData.displayName,
-        maxParticipants: planData.maxParticipantsPerReceipt,
-        maxReceiptsPerMonth: planData.maxReceiptsPerMonth,
-        maxHistoryReceipts: planData.maxHistoryReceipts,
-        features: planData.features,
-        // Se houver subscription ativa, usar expiresAt da resposta (ou do subscription)
-        expiresAt: hasActiveSubscription 
-          ? (response.expiresAt || response.subscription?.expiresAt || null) 
-          : null,
-      };
-      
-      setPlan(userPlan);
-    } catch (err) {
-      const errorMessage = err instanceof Error ? err.message : 'Erro ao carregar plano';
-      setError(errorMessage);
-      // Em caso de erro, definir plano gratuito como padrão
-      setPlan({
-        planId: '',
-        planName: 'free',
-        planDisplayName: 'Gratuito',
-        maxParticipants: 5,
-        maxReceiptsPerMonth: 3,
-        maxHistoryReceipts: 10,
-        features: {},
-      });
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    loadPlan();
-  }, [loadPlan]);
-
-  const canAddParticipant = useCallback((currentCount: number): boolean => {
-    if (!plan) return false;
-    // Se maxParticipants é null, significa ilimitado
-    if (plan.maxParticipants === null) return true;
-    return currentCount < plan.maxParticipants;
-  }, [plan]);
-
-  const canCreateReceipt = useCallback((receiptsThisMonth: number): boolean => {
-    if (!plan) return false;
-    // Se maxReceiptsPerMonth é null, significa ilimitado
-    if (plan.maxReceiptsPerMonth === null) return true;
-    return receiptsThisMonth < plan.maxReceiptsPerMonth;
-  }, [plan]);
-
-  const canViewHistory = useCallback((historyCount: number): boolean => {
-    if (!plan) return false;
-    // Se maxHistoryReceipts é null, significa ilimitado
-    if (plan.maxHistoryReceipts === null) return true;
-    return historyCount <= plan.maxHistoryReceipts;
-  }, [plan]);
-
-  const hasFeature = useCallback((feature: keyof UserPlan['features']): boolean => {
-    if (!plan) return false;
-    return plan.features[feature] === true;
-  }, [plan]);
+  const canAddParticipant = useCallback((_currentCount: number): boolean => true, []);
+  const canCreateReceipt = useCallback((_receiptsThisMonth: number): boolean => true, []);
+  const canViewHistory = useCallback((_historyCount: number): boolean => true, []);
+  const hasFeature = useCallback((_feature: keyof UserPlan['features']): boolean => false, []);
 
   return (
     <UserPlanContext.Provider
       value={{
-        plan,
-        loading,
-        error,
-        refresh: loadPlan,
+        plan: UNLIMITED_PLAN,
+        loading: false,
+        error: null,
+        refresh,
         canAddParticipant,
         canCreateReceipt,
         canViewHistory,
