@@ -241,12 +241,7 @@ export const receiptsRoutes: FastifyPluginAsync = async (app) => {
         let creator = await tx.participant.findFirst({ where: { userId: user.id } });
         if (!creator) {
           creator = await tx.participant.create({
-            data: { name: user.name, userId: user.id, isClosed: false },
-          });
-        } else if (creator.isClosed) {
-          creator = await tx.participant.update({
-            where: { id: creator.id },
-            data: { isClosed: false },
+            data: { name: user.name, userId: user.id },
           });
         }
 

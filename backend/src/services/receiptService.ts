@@ -46,6 +46,24 @@ export function fetchReceipt(receiptId: string) {
   return prisma.receipt.findUnique({ where: { id: receiptId }, include: receiptInclude });
 }
 
+// Remove vínculo do participante, seus produtos e as solicitações ligadas a eles
+export async function removeParticipantFromReceipt(receiptId: string, participantId: string): Promise<void> {
+  await prisma.$transaction(async (tx) => {
+    const items = await tx.receiptItem.findMany({
+      where: { receiptId, participantId },
+      select: { id: true },
+    });
+    const itemIds = items.map((i) => i.id);
+
+    if (itemIds.length > 0) {
+      await tx.deletionRequest.deleteMany({ where: { receiptId, itemId: { in: itemIds } } });
+      await tx.receiptItem.deleteMany({ where: { id: { in: itemIds } } });
+    }
+
+    await tx.receiptParticipant.deleteMany({ where: { receiptId, participantId } });
+  });
+}
+
 export async function getReceiptParticipantsWithUserId(receiptId: string): Promise<string[]> {
   const links = await prisma.receiptParticipant.findMany({
     where: { receiptId, participant: { userId: { not: null } } },
@@ -61,14 +79,14 @@ export async function syncParticipants(tx: Tx, receiptId: string, participants: 
 
     await tx.participant.upsert({
       where: { id: p.id },
-      create: { id: p.id, name: p.name, isClosed, userId },
-      update: { name: p.name, isClosed, ...(userId ? { userId } : {}) },
+      create: { id: p.id, name: p.name, userId },
+      update: { name: p.name, ...(userId ? { userId } : {}) },
     });
 
     await tx.receiptParticipant.upsert({
       where: { receiptId_participantId: { receiptId, participantId: p.id } },
-      create: { receiptId, participantId: p.id },
-      update: {},
+      create: { receiptId, participantId: p.id, isClosed },
+      update: { isClosed },
     });
   }
 

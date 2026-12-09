@@ -3,21 +3,23 @@ import type { receiptInclude } from '../services/receiptService.js';
 
 export type ReceiptWithRelations = Prisma.ReceiptGetPayload<{ include: typeof receiptInclude }>;
 
-export function serializeParticipant(p: {
-  id: string;
-  name: string;
-  userId: string | null;
-  groupId: string | null;
-  isClosed: boolean | null;
-  createdAt: Date | null;
-  updatedAt: Date | null;
-}) {
+export function serializeParticipant(
+  p: {
+    id: string;
+    name: string;
+    userId: string | null;
+    groupId: string | null;
+    createdAt: Date | null;
+    updatedAt: Date | null;
+  },
+  isClosed = false,
+) {
   return {
     id: p.id,
     name: p.name,
     user_id: p.userId,
     group_id: p.groupId,
-    is_closed: p.isClosed ?? false,
+    is_closed: isClosed,
     created_at: p.createdAt,
     updated_at: p.updatedAt,
   };
@@ -45,7 +47,7 @@ export function serializeReceipt(r: ReceiptWithRelations) {
       price: i.price,
       added_at: i.addedAt,
     })),
-    participants: r.receiptParticipants.map((rp) => serializeParticipant(rp.participant)),
+    participants: r.receiptParticipants.map((rp) => serializeParticipant(rp.participant, rp.isClosed)),
     pending_participants: r.pendingParticipants.map((pp) => ({
       id: pp.id,
       receipt_id: pp.receiptId,

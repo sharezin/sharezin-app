@@ -4,6 +4,9 @@ import { config } from './config.js';
 import { authRoutes } from './routes/auth.js';
 import { notificationsRoutes } from './routes/notifications.js';
 import { receiptsRoutes } from './routes/receipts.js';
+import { receiptActionsRoutes } from './routes/receiptActions.js';
+import { dashboardRoutes } from './routes/dashboard.js';
+import { participantsRoutes } from './routes/participants.js';
 
 export async function buildApp() {
   const app = Fastify({ logger: true });
@@ -32,6 +35,9 @@ export async function buildApp() {
   await app.register(authRoutes, { prefix: '/api/auth' });
   await app.register(notificationsRoutes, { prefix: '/api/notifications' });
   await app.register(receiptsRoutes, { prefix: '/api/receipts' });
+  await app.register(receiptActionsRoutes, { prefix: '/api/receipts' });
+  await app.register(dashboardRoutes, { prefix: '/api/receipts' });
+  await app.register(participantsRoutes, { prefix: '/api/participants' });
 
   return app;
 }
