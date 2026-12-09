@@ -1,5 +1,21 @@
 import { prisma } from '../lib/prisma.js';
 
+// Tipos válidos de notificação (espelha NotificationType em types/index.ts do frontend)
+export const NOTIFICATION_TYPES = [
+  'participant_request',
+  'participant_approved',
+  'participant_rejected',
+  'deletion_request',
+  'deletion_approved',
+  'deletion_rejected',
+  'receipt_closed',
+  'item_added',
+  'creator_transferred',
+  'creator_transferred_from',
+] as const;
+
+export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
+
 export interface CreateNotificationParams {
   userId: string;
   type: string;

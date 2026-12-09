@@ -1,6 +1,8 @@
 import type { FastifyPluginAsync } from 'fastify';
 import { prisma } from '../lib/prisma.js';
 import { authenticate } from '../lib/auth.js';
+import { NOTIFICATION_TYPES, type NotificationType } from '../services/notificationService.js';
+import { canNotifyUserInReceipt } from '../services/receiptPermissionService.js';
 
 function serializeNotification(n: {
   id: string;
@@ -73,21 +75,29 @@ export const notificationsRoutes: FastifyPluginAsync = async (app) => {
       type?: string;
       title?: string;
       message?: string;
-      receipt_id?: string | null;
-      receiptId?: string | null;
-      related_user_id?: string | null;
-      relatedUserId?: string | null;
+      receipt_id?: string;
     };
   }>('/', { preHandler: authenticate }, async (request, reply) => {
+    const senderId = request.authUser!.id;
     const body = request.body ?? {};
-    const userId = body.user_id;
-    const { type, title, message } = body;
+    const { user_id: userId, type, title, message, receipt_id: receiptId } = body;
 
-    if (!userId || !type || !title || !message) {
+    if (!userId || !type || !title || !message || !receiptId) {
       return reply.status(400).send({
         error: 'Bad Request',
-        message: 'Campos obrigatórios: user_id, type, title, message',
+        message: 'Campos obrigatórios: user_id, type, title, message, receipt_id',
       });
+    }
+
+    if (!NOTIFICATION_TYPES.includes(type as NotificationType)) {
+      return reply.status(400).send({ error: 'Bad Request', message: 'Tipo de notificação inválido' });
+    }
+
+    // Só notifica dentro de um recibo compartilhado entre remetente e destinatário.
+    // Resposta única para "sem acesso ao recibo" e "destinatário fora do recibo" (evita enumeração).
+    const allowed = await canNotifyUserInReceipt(receiptId, senderId, userId);
+    if (!allowed) {
+      return reply.status(403).send({ error: 'Forbidden', message: 'Não autorizado a enviar esta notificação' });
     }
 
     await prisma.notification.create({
@@ -96,8 +106,9 @@ export const notificationsRoutes: FastifyPluginAsync = async (app) => {
         type,
         title,
         message,
-        receiptId: body.receipt_id ?? null,
-        relatedUserId: body.related_user_id ?? null,
+        receiptId,
+        // Sempre o próprio remetente: impede se passar por outro usuário
+        relatedUserId: senderId,
         isRead: false,
       },
     });

@@ -2,6 +2,7 @@ import Fastify, { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { notificationsRoutes } from './notifications.js';
 import { prisma } from '../lib/prisma.js';
+import { canNotifyUserInReceipt } from '../services/receiptPermissionService.js';
 
 vi.mock('../lib/prisma.js', () => ({
   prisma: {
@@ -15,10 +16,24 @@ vi.mock('../lib/prisma.js', () => ({
   },
 }));
 
+const authState = { authenticated: true };
+
 vi.mock('../lib/auth.js', () => ({
-  authenticate: vi.fn(async (request: { authUser?: { id: string; email: string } }) => {
-    request.authUser = { id: 'user-1', email: 'ana@x.com' };
-  }),
+  authenticate: vi.fn(
+    async (
+      request: { authUser?: { id: string; email: string } },
+      reply: { status: (code: number) => { send: (body: unknown) => unknown } },
+    ) => {
+      if (!authState.authenticated) {
+        return reply.status(401).send({ error: 'Unauthorized', message: 'Não autenticado' });
+      }
+      request.authUser = { id: 'user-1', email: 'ana@x.com' };
+    },
+  ),
+}));
+
+vi.mock('../services/receiptPermissionService.js', () => ({
+  canNotifyUserInReceipt: vi.fn(),
 }));
 
 const db = prisma.notification as unknown as {
@@ -93,27 +108,97 @@ describe('GET /notifications', () => {
 });
 
 describe('POST /notifications', () => {
-  it('cria notificação e retorna 201', async () => {
-    db.create.mockResolvedValue({});
+  const validPayload = {
+    user_id: 'user-2',
+    type: 'deletion_request',
+    title: 'Oi',
+    message: 'Msg',
+    receipt_id: 'r-1',
+  };
 
-    const res = await app.inject({
-      method: 'POST',
-      url: '/notifications',
-      payload: { user_id: 'user-2', type: 'item_added', title: 'Oi', message: 'Msg' },
-    });
-
-    expect(res.statusCode).toBe(201);
-    expect(db.create).toHaveBeenCalled();
+  beforeEach(() => {
+    authState.authenticated = true;
+    vi.mocked(canNotifyUserInReceipt).mockResolvedValue(true);
   });
 
-  it('retorna 400 quando faltam campos obrigatórios', async () => {
+  it('retorna 401 sem autenticação', async () => {
+    authState.authenticated = false;
+
+    const res = await app.inject({ method: 'POST', url: '/notifications', payload: validPayload });
+
+    expect(res.statusCode).toBe(401);
+    expect(canNotifyUserInReceipt).not.toHaveBeenCalled();
+    expect(db.create).not.toHaveBeenCalled();
+  });
+
+  it('cria notificação no recibo e retorna 201', async () => {
+    db.create.mockResolvedValue({});
+
+    const res = await app.inject({ method: 'POST', url: '/notifications', payload: validPayload });
+
+    expect(res.statusCode).toBe(201);
+    expect(canNotifyUserInReceipt).toHaveBeenCalledWith('r-1', 'user-1', 'user-2');
+    expect(db.create).toHaveBeenCalledWith({
+      data: {
+        userId: 'user-2',
+        type: 'deletion_request',
+        title: 'Oi',
+        message: 'Msg',
+        receiptId: 'r-1',
+        relatedUserId: 'user-1',
+        isRead: false,
+      },
+    });
+  });
+
+  it('ignora related_user_id do corpo e usa sempre o remetente', async () => {
+    db.create.mockResolvedValue({});
+
+    await app.inject({
+      method: 'POST',
+      url: '/notifications',
+      payload: { ...validPayload, related_user_id: 'outra-pessoa' },
+    });
+
+    expect(db.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ relatedUserId: 'user-1' }) }),
+    );
+  });
+
+  it('retorna 403 quando o remetente não pode notificar o destinatário no recibo', async () => {
+    vi.mocked(canNotifyUserInReceipt).mockResolvedValue(false);
+
+    const res = await app.inject({ method: 'POST', url: '/notifications', payload: validPayload });
+
+    expect(res.statusCode).toBe(403);
+    expect(db.create).not.toHaveBeenCalled();
+  });
+
+  it('retorna 400 quando o tipo não existe', async () => {
     const res = await app.inject({
       method: 'POST',
       url: '/notifications',
-      payload: { title: 'Oi' },
+      payload: { ...validPayload, type: 'tipo_inventado' },
     });
 
     expect(res.statusCode).toBe(400);
+    expect(canNotifyUserInReceipt).not.toHaveBeenCalled();
+    expect(db.create).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['receipt_id ausente', { receipt_id: undefined }],
+    ['user_id ausente', { user_id: undefined }],
+    ['title ausente', { title: undefined }],
+  ])('retorna 400 quando %s', async (_label, override) => {
+    const res = await app.inject({
+      method: 'POST',
+      url: '/notifications',
+      payload: { ...validPayload, ...override },
+    });
+
+    expect(res.statusCode).toBe(400);
+    expect(canNotifyUserInReceipt).not.toHaveBeenCalled();
     expect(db.create).not.toHaveBeenCalled();
   });
 });
