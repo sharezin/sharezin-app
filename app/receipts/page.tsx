@@ -270,7 +270,6 @@ export default function ReceiptsPage() {
       {showSearchReceiptModal && (
         <DynamicSearchReceipt
           onClose={() => setShowSearchReceiptModal(false)}
-          currentUserId={currentUserId}
           currentUserName={currentUserName}
         />
       )}

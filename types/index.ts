@@ -78,6 +78,16 @@ export interface Notification {
   updatedAt: string;
 }
 
+// Prévia mínima do recibo pelo código de convite
+export interface InvitePreview {
+  id: string;
+  title: string;
+  date: string;
+  isClosed: boolean;
+  creatorName: string;
+  participantsCount: number;
+}
+
 export interface PlanFeatures {
   dashboard?: boolean;
   analytics?: boolean;

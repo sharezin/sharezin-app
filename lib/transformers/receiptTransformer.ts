@@ -1,5 +1,30 @@
-import { Receipt, Participant, ReceiptItem, PendingParticipant, DeletionRequest } from '@/types';
+import { Receipt, Participant, ReceiptItem, PendingParticipant, DeletionRequest, InvitePreview } from '@/types';
 import { transformToCamelCase } from '@/lib/api';
+
+/**
+ * Prévia mínima do recibo retornada pelo código de convite (snake_case).
+ * Não contém itens, participantes nem solicitações: a validação de
+ * participação/pendência é feita pelo servidor em request-join.
+ */
+export interface ApiInvitePreview {
+  id: string;
+  title: string;
+  date: string;
+  is_closed: boolean;
+  creator_name: string;
+  participants_count: number;
+}
+
+export function transformInvitePreviewFromApi(apiPreview: ApiInvitePreview): InvitePreview {
+  return {
+    id: apiPreview.id,
+    title: apiPreview.title,
+    date: apiPreview.date,
+    isClosed: apiPreview.is_closed,
+    creatorName: apiPreview.creator_name,
+    participantsCount: apiPreview.participants_count,
+  };
+}
 
 /**
  * Interface para receber dados do recibo da API (snake_case)

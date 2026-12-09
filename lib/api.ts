@@ -1,6 +1,16 @@
 /**
- * Utilitários para fazer requisições autenticadas à API
+ * Utilitários para fazer requisições autenticadas à API (servidor Fastify separado)
  */
+
+// URL base do backend. Ex: http://localhost:3001 em dev, https://api.exemplo.com em produção
+export const API_URL = (process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001').replace(/\/$/, '');
+
+/**
+ * Monta a URL absoluta de um endpoint do backend
+ */
+export function apiUrl(path: string): string {
+  return `${API_URL}${path}`;
+}
 
 /**
  * Obtém o token de autenticação do localStorage
@@ -18,7 +28,7 @@ export async function apiRequest<T>(
   options: RequestInit = {}
 ): Promise<T> {
   const token = getAuthToken();
-  
+
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     ...(options.headers as Record<string, string>),
@@ -28,7 +38,7 @@ export async function apiRequest<T>(
     headers['Authorization'] = `Bearer ${token}`;
   }
 
-  const response = await fetch(endpoint, {
+  const response = await fetch(apiUrl(endpoint), {
     ...options,
     headers,
   });
@@ -36,6 +46,11 @@ export async function apiRequest<T>(
   if (!response.ok) {
     const error = await response.json().catch(() => ({ message: 'Erro desconhecido' }));
     throw new Error(error.message || `Erro ${response.status}: ${response.statusText}`);
+  }
+
+  // 204 No Content (ex: DELETE de recibo) não tem corpo
+  if (response.status === 204) {
+    return undefined as T;
   }
 
   return response.json();
@@ -60,13 +75,13 @@ function camelToSnake(str: string): string {
  */
 export function transformToCamelCase<T>(obj: any): T {
   if (obj === null || obj === undefined) return obj;
-  
+
   if (Array.isArray(obj)) {
     return obj.map(item => transformToCamelCase(item)) as T;
   }
-  
+
   if (typeof obj !== 'object') return obj;
-  
+
   const transformed: any = {};
   for (const key in obj) {
     if (Object.prototype.hasOwnProperty.call(obj, key)) {
@@ -74,7 +89,7 @@ export function transformToCamelCase<T>(obj: any): T {
       transformed[camelKey] = transformToCamelCase(obj[key]);
     }
   }
-  
+
   return transformed as T;
 }
 
@@ -83,13 +98,13 @@ export function transformToCamelCase<T>(obj: any): T {
  */
 export function transformToSnakeCase<T>(obj: any): T {
   if (obj === null || obj === undefined) return obj;
-  
+
   if (Array.isArray(obj)) {
     return obj.map(item => transformToSnakeCase(item)) as T;
   }
-  
+
   if (typeof obj !== 'object') return obj;
-  
+
   const transformed: any = {};
   for (const key in obj) {
     if (Object.prototype.hasOwnProperty.call(obj, key)) {
@@ -97,6 +112,6 @@ export function transformToSnakeCase<T>(obj: any): T {
       transformed[snakeKey] = transformToSnakeCase(obj[key]);
     }
   }
-  
+
   return transformed as T;
 }

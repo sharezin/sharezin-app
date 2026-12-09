@@ -56,8 +56,8 @@ export default function ChangePasswordPage() {
       await apiRequest<{ success: boolean; message: string }>('/api/auth/change-password', {
         method: 'POST',
         body: JSON.stringify({
-          currentPassword,
-          newPassword,
+          current_password: currentPassword,
+          new_password: newPassword,
         }),
       });
 

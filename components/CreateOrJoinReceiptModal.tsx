@@ -3,15 +3,14 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { apiRequest } from '@/lib/api';
-import { Receipt } from '@/types';
-import { transformReceiptFromApi, ApiReceipt } from '@/lib/transformers/receiptTransformer';
+import { InvitePreview } from '@/types';
+import { transformInvitePreviewFromApi, ApiInvitePreview } from '@/lib/transformers/receiptTransformer';
 import { Modal } from './Modal';
 import { AlertModal } from './Modal';
 
 interface CreateOrJoinReceiptModalProps {
   isOpen: boolean;
   onClose: () => void;
-  currentUserId: string;
   currentUserName: string;
 }
 
@@ -20,13 +19,12 @@ type ViewMode = 'options' | 'join';
 export function CreateOrJoinReceiptModal({ 
   isOpen, 
   onClose, 
-  currentUserId, 
   currentUserName 
 }: CreateOrJoinReceiptModalProps) {
   const router = useRouter();
   const [viewMode, setViewMode] = useState<ViewMode>('options');
   const [inviteCode, setInviteCode] = useState('');
-  const [foundReceipt, setFoundReceipt] = useState<Receipt | null>(null);
+  const [foundReceipt, setFoundReceipt] = useState<InvitePreview | null>(null);
   const [loading, setLoading] = useState(false);
   const [requestingJoin, setRequestingJoin] = useState(false);
   const [alertModal, setAlertModal] = useState<{
@@ -71,51 +69,12 @@ export function CreateOrJoinReceiptModal({
 
     setLoading(true);
     try {
-      const response = await apiRequest<{ receipt: ApiReceipt }>(
+      // Prévia mínima: dono, participante e pendência são validados pelo servidor em request-join
+      const response = await apiRequest<{ receipt: ApiInvitePreview }>(
         `/api/receipts/invite/${inviteCode.trim().toUpperCase()}`
       );
-      
-      const receipt = transformReceiptFromApi(response.receipt);
-      
-      // Verifica se é o criador/dono do recibo
-      if (receipt.creatorId === currentUserId) {
-        setAlertModal({
-          isOpen: true,
-          title: 'Aviso',
-          message: 'Você é o responsável por este recibo. Não é necessário entrar novamente.',
-          variant: 'warning',
-        });
-        setLoading(false);
-        return;
-      }
 
-      // Verifica se já é participante
-      const isParticipant = receipt.participants.some(p => p.id === currentUserId);
-      if (isParticipant) {
-        setAlertModal({
-          isOpen: true,
-          title: 'Aviso',
-          message: 'Você já é participante deste recibo',
-          variant: 'warning',
-        });
-        setLoading(false);
-        return;
-      }
-
-      // Verifica se já está pendente
-      const isPending = receipt.pendingParticipants.some(p => p.userId === currentUserId);
-      if (isPending) {
-        setAlertModal({
-          isOpen: true,
-          title: 'Aviso',
-          message: 'Você já solicitou entrada neste recibo. Aguarde a aprovação do criador.',
-          variant: 'info',
-        });
-        setLoading(false);
-        return;
-      }
-
-      setFoundReceipt(receipt);
+      setFoundReceipt(transformInvitePreviewFromApi(response.receipt));
     } catch (err) {
       const errorMessage = err instanceof Error ? err.message : 'Erro ao buscar recibo';
       setAlertModal({

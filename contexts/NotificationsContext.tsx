@@ -1,10 +1,12 @@
 'use client';
 
-import { createContext, useContext, useState, useCallback, useEffect, useRef, ReactNode } from 'react';
+import { createContext, useContext, useState, useCallback, useEffect, ReactNode } from 'react';
 import { apiRequest } from '@/lib/api';
 import { useAuth } from '@/hooks/useAuth';
-import { Notification } from '@/types';
-import { supabase } from '@/lib/supabase';
+import { Notification, NotificationType } from '@/types';
+
+// Intervalo do polling que substitui o Supabase Realtime (só roda com a aba visível)
+const POLLING_INTERVAL_MS = 30000;
 
 interface PaginationInfo {
   page: number;
@@ -12,6 +14,28 @@ interface PaginationInfo {
   total: number;
   totalPages: number;
   hasMore: boolean;
+}
+
+// Formato retornado pela API (snake_case)
+interface ApiNotification {
+  id: string;
+  user_id: string;
+  type: NotificationType;
+  title: string;
+  message: string;
+  receipt_id: string | null;
+  related_user_id: string | null;
+  is_read: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+interface ApiPagination {
+  page: number;
+  limit: number;
+  total: number;
+  total_pages: number;
+  has_more: boolean;
 }
 
 interface NotificationsContextType {
@@ -29,17 +53,38 @@ interface NotificationsContextType {
 
 const NotificationsContext = createContext<NotificationsContextType | undefined>(undefined);
 
+function transformNotification(n: ApiNotification): Notification {
+  return {
+    id: n.id,
+    userId: n.user_id,
+    type: n.type,
+    title: n.title,
+    message: n.message,
+    receiptId: n.receipt_id ?? undefined,
+    relatedUserId: n.related_user_id ?? undefined,
+    isRead: n.is_read,
+    createdAt: n.created_at,
+    updatedAt: n.updated_at,
+  };
+}
+
+function transformPagination(p: ApiPagination | undefined): PaginationInfo | null {
+  if (!p) return null;
+  return {
+    page: p.page,
+    limit: p.limit,
+    total: p.total,
+    totalPages: p.total_pages,
+    hasMore: p.has_more,
+  };
+}
+
 export function NotificationsProvider({ children }: { children: ReactNode }) {
   const { user } = useAuth();
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pagination, setPagination] = useState<PaginationInfo | null>(null);
-  
-  // Refs para gerenciar Realtime e polling
-  const channelRef = useRef<any>(null);
-  const realtimeFailedRef = useRef<boolean>(false);
-  const pollingIntervalRef = useRef<NodeJS.Timeout | null>(null);
 
   const loadNotifications = useCallback(async (page: number = 1, unreadOnly: boolean = false) => {
     const token = typeof window !== 'undefined' ? localStorage.getItem('auth_token') : null;
@@ -53,29 +98,15 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
     try {
       setLoading(true);
       setError(null);
-      
-      const url = unreadOnly 
-        ? `/api/notifications?unreadOnly=true&page=${page}`
+
+      const url = unreadOnly
+        ? `/api/notifications?unread_only=true&page=${page}`
         : `/api/notifications?page=${page}`;
-      
-      const data = await apiRequest<{ notifications: Notification[]; pagination: PaginationInfo }>(url);
-      
-      // Transformar snake_case para camelCase
-      const transformedNotifications = data.notifications.map((n: any) => ({
-        id: n.id,
-        userId: n.user_id,
-        type: n.type,
-        title: n.title,
-        message: n.message,
-        receiptId: n.receipt_id,
-        relatedUserId: n.related_user_id,
-        isRead: n.is_read,
-        createdAt: n.created_at,
-        updatedAt: n.updated_at,
-      }));
-      
-      setNotifications(transformedNotifications);
-      setPagination(data.pagination || null);
+
+      const data = await apiRequest<{ notifications: ApiNotification[]; pagination: ApiPagination }>(url);
+
+      setNotifications(data.notifications.map(transformNotification));
+      setPagination(transformPagination(data.pagination));
     } catch (err) {
       const errorMessage = err instanceof Error ? err.message : 'Erro ao carregar notificações';
       setError(errorMessage);
@@ -92,7 +123,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
         method: 'PUT',
       });
 
-      setNotifications(prev => 
+      setNotifications(prev =>
         prev.map(n => n.id === notificationId ? { ...n, isRead: true } : n)
       );
     } catch (err) {
@@ -104,7 +135,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
     try {
       await apiRequest('/api/notifications', {
         method: 'PUT',
-        body: JSON.stringify({ markAllAsRead: true }),
+        body: JSON.stringify({ mark_all_as_read: true }),
       });
 
       setNotifications(prev => prev.map(n => ({ ...n, isRead: true })));
@@ -129,21 +160,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
     await loadNotifications(1, false);
   }, [loadNotifications]);
 
-  // Função helper para transformar notificação do banco para o formato esperado
-  const transformNotification = useCallback((n: any): Notification => ({
-    id: n.id,
-    userId: n.user_id,
-    type: n.type,
-    title: n.title,
-    message: n.message,
-    receiptId: n.receipt_id,
-    relatedUserId: n.related_user_id,
-    isRead: n.is_read,
-    createdAt: n.created_at,
-    updatedAt: n.updated_at,
-  }), []);
-
-  // Carregar notificações quando usuário estiver autenticado (apenas primeira página)
+  // Carrega a primeira página ao autenticar e atualiza por polling (substitui Supabase Realtime)
   useEffect(() => {
     if (!user?.id) {
       setNotifications([]);
@@ -151,137 +168,25 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
       return;
     }
 
-    // Limpar conexões anteriores
-    if (channelRef.current) {
-      supabase?.removeChannel(channelRef.current);
-      channelRef.current = null;
-    }
-    if (pollingIntervalRef.current) {
-      clearInterval(pollingIntervalRef.current);
-      pollingIntervalRef.current = null;
-    }
-    realtimeFailedRef.current = false;
-
-    // Carregar notificações iniciais
     loadNotifications(1, false);
 
-    // Tentar conectar ao Realtime (apenas uma vez por carregamento de página)
-    if (supabase && !realtimeFailedRef.current) {
+    // Atualização silenciosa: não liga o estado `loading`, para não piscar a lista
+    const pollNotifications = async () => {
+      if (document.visibilityState !== 'visible') return;
       try {
-        const channel = supabase
-          .channel(`notifications:${user.id}`)
-          .on(
-            'postgres_changes',
-            {
-              event: '*',
-              schema: 'public',
-              table: 'notifications',
-              filter: `user_id=eq.${user.id}`,
-            },
-            (payload: { eventType: string; new?: any; old?: any }) => {
-              // Atualizar notificações quando houver mudanças
-              if (payload.eventType === 'INSERT') {
-                const newNotification = transformNotification(payload.new);
-                setNotifications((prev) => {
-                  // Evitar duplicatas
-                  if (prev.some((n) => n.id === newNotification.id)) {
-                    return prev;
-                  }
-                  // Adicionar no início (mais recente primeiro)
-                  return [newNotification, ...prev];
-                });
-                // Atualizar paginação apenas quando há nova notificação
-                setPagination((prev) => 
-                  prev ? { ...prev, total: prev.total + 1 } : null
-                );
-              } else if (payload.eventType === 'UPDATE') {
-                const updatedNotification = transformNotification(payload.new);
-                setNotifications((prev) =>
-                  prev.map((n) =>
-                    n.id === updatedNotification.id ? updatedNotification : n
-                  )
-                );
-              } else if (payload.eventType === 'DELETE') {
-                setNotifications((prev) =>
-                  prev.filter((n) => n.id !== payload.old.id)
-                );
-                // Atualizar paginação quando há exclusão
-                setPagination((prev) => 
-                  prev ? { ...prev, total: Math.max(0, prev.total - 1) } : null
-                );
-              }
-              // Não precisa recarregar tudo - o Realtime já atualiza o estado localmente
-            }
-          )
-          .subscribe((status: 'SUBSCRIBED' | 'CHANNEL_ERROR' | 'TIMED_OUT' | 'CLOSED') => {
-            if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
-              realtimeFailedRef.current = true;
-              // Fallback para polling se Realtime falhar (a cada 60 segundos para reduzir carga)
-              if (!pollingIntervalRef.current) {
-                pollingIntervalRef.current = setInterval(() => {
-                  // Só fazer polling se a página estiver visível
-                  if (document.visibilityState === 'visible') {
-                    loadNotifications(1, false);
-                  }
-                }, 60000); // Aumentado para 60 segundos
-              }
-            }
-          });
-
-        channelRef.current = channel;
-      } catch (err) {
-        realtimeFailedRef.current = true;
-        // Fallback para polling (a cada 60 segundos para reduzir carga)
-        if (!pollingIntervalRef.current) {
-          pollingIntervalRef.current = setInterval(() => {
-            // Só fazer polling se a página estiver visível
-            if (document.visibilityState === 'visible') {
-              loadNotifications(1, false);
-            }
-          }, 60000); // Aumentado para 60 segundos
-        }
-      }
-    } else {
-      // Se Realtime já falhou antes ou não está disponível, usar polling
-      if (!pollingIntervalRef.current) {
-        pollingIntervalRef.current = setInterval(() => {
-          // Só fazer polling se a página estiver visível
-          if (document.visibilityState === 'visible') {
-            loadNotifications(1, false);
-          }
-        }, 60000); // Aumentado para 60 segundos
-      }
-    }
-
-    // Adicionar listener para pausar polling quando a página não estiver visível
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === 'hidden' && pollingIntervalRef.current) {
-        // Pausar polling quando a página não estiver visível
-        clearInterval(pollingIntervalRef.current);
-        pollingIntervalRef.current = null;
-      } else if (document.visibilityState === 'visible' && !pollingIntervalRef.current && realtimeFailedRef.current) {
-        // Retomar polling quando a página voltar a ficar visível (apenas se Realtime falhou)
-        pollingIntervalRef.current = setInterval(() => {
-          loadNotifications(1, false);
-        }, 60000);
+        const data = await apiRequest<{ notifications: ApiNotification[]; pagination: ApiPagination }>(
+          '/api/notifications?page=1'
+        );
+        setNotifications(data.notifications.map(transformNotification));
+        setPagination(transformPagination(data.pagination));
+      } catch {
+        // Falha pontual: o próximo ciclo tenta novamente
       }
     };
 
-    document.addEventListener('visibilitychange', handleVisibilityChange);
-
-    // Cleanup
-    return () => {
-      if (channelRef.current) {
-        supabase?.removeChannel(channelRef.current);
-        channelRef.current = null;
-      }
-      if (pollingIntervalRef.current) {
-        clearInterval(pollingIntervalRef.current);
-        pollingIntervalRef.current = null;
-      }
-      document.removeEventListener('visibilitychange', handleVisibilityChange);
-    };
-  }, [user?.id, loadNotifications, transformNotification]);
+    const interval = setInterval(pollNotifications, POLLING_INTERVAL_MS);
+    return () => clearInterval(interval);
+  }, [user?.id, loadNotifications]);
 
   const unreadCount = notifications.filter(n => !n.isRead).length;
 
