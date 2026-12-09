@@ -3,6 +3,7 @@
 import { Receipt, ReceiptItem, DeletionRequest } from '@/types';
 import { formatCurrency, calculateItemTotal } from '@/lib/calculations';
 import { Button } from '@/components/ui/Button';
+import { isItemOwnedByUser, resolveMyParticipantId } from '@/lib/receiptParticipants';
 
 interface ItemHistoryTabProps {
   items: ReceiptItem[];
@@ -46,10 +47,10 @@ export function ItemHistoryTab({
       {items.map(item => {
         const itemTotal = calculateItemTotal(item);
         const deletionRequest = getDeletionRequest(item.id);
-        const isItemOwner = item.participantId === currentUserId;
-        
-        // Verificar se o participante atual fechou sua participação
-        const currentParticipant = receipt.participants.find(p => p.id === currentUserId);
+        const isItemOwner = isItemOwnedByUser(item, receipt, currentUserId);
+
+        const myParticipantId = resolveMyParticipantId(receipt, currentUserId);
+        const currentParticipant = receipt.participants.find((p) => p.id === myParticipantId);
         const isParticipantClosed = currentParticipant?.isClosed || false;
         
         const canDelete = isCreator && !receipt.isClosed && !deletionRequest;

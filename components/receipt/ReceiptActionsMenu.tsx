@@ -31,7 +31,9 @@ export function ReceiptActionsMenu({
 }: ReceiptActionsMenuProps) {
   const [showMenu, setShowMenu] = useState(false);
 
-  const currentParticipant = receipt.participants.find(p => p.id === currentUserId);
+  const currentParticipant = receipt.participants.find(
+    (p) => p.id === currentUserId || p.userId === currentUserId,
+  );
   const isParticipantClosed = currentParticipant?.isClosed || false;
 
   return (

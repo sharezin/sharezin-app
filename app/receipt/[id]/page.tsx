@@ -40,6 +40,7 @@ import { PendingParticipantsList } from '@/components/receipt/PendingParticipant
 import { ReceiptTabs } from '@/components/receipt/ReceiptTabs';
 import { PullToRefreshIndicator } from '@/components/ui/PullToRefreshIndicator';
 import { Receipt, ReceiptItem, Participant, DeletionRequest, PendingParticipant } from '@/types';
+import { isItemOwnedByUser, resolveMyParticipantId } from '@/lib/receiptParticipants';
 export default function ReceiptDetailPage() {
   const params = useParams();
   const router = useRouter();
@@ -246,8 +247,8 @@ export default function ReceiptDetailPage() {
   const handleRequestDeletion = async (itemId: string) => {
     if (!receipt) return;
 
-    // Verifica se o participante fechou sua participação
-    const currentParticipant = receipt.participants.find(p => p.id === currentUserId);
+    const myParticipantId = resolveMyParticipantId(receipt, currentUserId);
+    const currentParticipant = receipt.participants.find((p) => p.id === myParticipantId);
     if (currentParticipant?.isClosed) {
       setAlertModal({
         isOpen: true,
@@ -270,9 +271,8 @@ export default function ReceiptDetailPage() {
       return;
     }
 
-    // Encontra o item para verificar se pertence ao participante atual
     const item = receipt.items.find(i => i.id === itemId);
-    if (!item || item.participantId !== currentUserId) {
+    if (!item || !myParticipantId || !isItemOwnedByUser(item, receipt, currentUserId)) {
       setAlertModal({
         isOpen: true,
         title: 'Aviso',
@@ -287,7 +287,7 @@ export default function ReceiptDetailPage() {
     const newRequest: DeletionRequest = {
       id: crypto.randomUUID(),
       itemId,
-      participantId: currentUserId,
+      participantId: myParticipantId,
       requestedAt: new Date().toISOString(),
     };
 
@@ -678,47 +678,44 @@ export default function ReceiptDetailPage() {
   const handleCloseParticipation = async () => {
     if (!receipt) return;
 
-    const currentParticipant = receipt.participants.find(p => p.id === currentUserId);
-    if (!currentParticipant) return;
+    const myParticipantId = resolveMyParticipantId(receipt, currentUserId);
+    if (!myParticipantId) {
+      setAlertModal({
+        isOpen: true,
+        title: 'Erro',
+        message: 'Não foi possível identificar sua participação neste recibo.',
+        variant: 'error',
+      });
+      return;
+    }
 
     setLoadingState('closingParticipation', true);
 
-    const updatedParticipants = receipt.participants.map(p =>
-      p.id === currentUserId ? { ...p, isClosed: true } : p
-    );
-
-    const updatedReceipt: Receipt = {
-      ...receipt,
-      participants: updatedParticipants,
-    };
-
     try {
-      const savedReceipt = await updateReceipt(updatedReceipt);
+      const savedReceipt = await closeParticipantParticipation(receipt.id, myParticipantId);
       setReceipt(savedReceipt);
-      
-      // Fechar modal de confirmação
+
       closeModal('closeParticipation');
-      
-      // Mostrar modal de feedback de sucesso
+
       setAlertModal({
         isOpen: true,
         title: 'Participação Fechada',
         message: 'Sua participação foi fechada. Você não poderá mais adicionar produtos a este recibo.',
         variant: 'success',
       });
-      
-      // Mostrar recibo do participante após um pequeno delay para o usuário ver o feedback
+
       setTimeout(() => {
         openModal('participantReceipt');
       }, 1500);
     } catch (error) {
-      // Fechar modal de confirmação mesmo em caso de erro
       closeModal('closeParticipation');
-      
+
+      const errorMessage =
+        error instanceof Error ? error.message : 'Erro ao fechar participação. Tente novamente.';
       setAlertModal({
         isOpen: true,
         title: 'Erro',
-        message: 'Erro ao fechar participação. Tente novamente.',
+        message: errorMessage,
         variant: 'error',
       });
     } finally {
@@ -935,7 +932,7 @@ export default function ReceiptDetailPage() {
               isOpen={modals.participantReceipt}
               onClose={() => closeModal('participantReceipt')}
               receipt={receipt}
-              participantId={currentUserId}
+              participantId={resolveMyParticipantId(receipt, currentUserId) ?? currentUserId}
               participantName={currentUserName}
             />
           )}

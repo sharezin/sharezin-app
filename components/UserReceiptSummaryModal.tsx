@@ -2,6 +2,7 @@
 
 import { Receipt, ReceiptItem } from '@/types';
 import { formatCurrency, calculateItemTotal, calculateItemsTotal, calculateServiceChargeAmount, roundToTwoDecimals } from '@/lib/calculations';
+import { findUserParticipants } from '@/lib/receiptParticipants';
 
 interface UserReceiptSummaryModalProps {
   isOpen: boolean;
@@ -20,8 +21,9 @@ export function UserReceiptSummaryModal({
 }: UserReceiptSummaryModalProps) {
   if (!isOpen) return null;
 
-  // Filtrar itens do usuário
-  const userItems = receipt.items.filter(item => item.participantId === userId);
+  // participantId do item ≠ userId do login; resolve via participantes do recibo
+  const myParticipantIds = new Set(findUserParticipants(receipt, userId).map((p) => p.id));
+  const userItems = receipt.items.filter((item) => myParticipantIds.has(item.participantId));
   
   // Calcular totais
   const userItemsTotal = roundToTwoDecimals(userItems.reduce(
