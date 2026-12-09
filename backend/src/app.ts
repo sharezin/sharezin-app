@@ -2,6 +2,7 @@ import Fastify, { type FastifyError } from 'fastify';
 import cors from '@fastify/cors';
 import { config } from './config.js';
 import { authRoutes } from './routes/auth.js';
+import { notificationsRoutes } from './routes/notifications.js';
 
 export async function buildApp() {
   const app = Fastify({ logger: true });
@@ -28,6 +29,7 @@ export async function buildApp() {
   app.get('/health', async () => ({ status: 'ok' }));
 
   await app.register(authRoutes, { prefix: '/api/auth' });
+  await app.register(notificationsRoutes, { prefix: '/api/notifications' });
 
   return app;
 }
