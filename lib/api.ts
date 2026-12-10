@@ -28,9 +28,11 @@ export async function apiRequest<T>(
   options: RequestInit = {}
 ): Promise<T> {
   const token = getAuthToken();
+  const hasBody = options.body !== undefined && options.body !== null;
 
+  // Sem body: não manda Content-Type application/json (Fastify rejeita JSON vazio)
   const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
+    ...(hasBody ? { 'Content-Type': 'application/json' } : {}),
     ...(options.headers as Record<string, string>),
   };
 
